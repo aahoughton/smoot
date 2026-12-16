@@ -20,6 +20,11 @@ import (
 
 const sessionHeader = "Mcp-Session-Id"
 
+// remoteHeader carries the client address from the guard to the call log,
+// since the SDK passes a call only its request's headers. The guard sets it
+// on every request, replacing anything the client sent.
+const remoteHeader = "X-Smoot-Remote"
+
 type principalKey struct{}
 
 // guard authenticates every MCP request, not only the one that creates a
@@ -84,6 +89,7 @@ func (g *guard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	g.activity.Seen(r, p, auth.SurfaceMCP)
+	r.Header.Set(remoteHeader, auth.Remote(r.Context()))
 	if sid := r.Header.Get(sessionHeader); sid != "" {
 		switch g.check(sid, p) {
 		case sessionUnknown:

@@ -82,8 +82,8 @@ each rejected token or session, each visit to the login page and each HTTP
 request that fails.  `debug` adds the other HTTP requests.  Tokens and message
 bodies are never logged.  `json` writes one JSON object per line.
 
-All of these except tool calls carry the client address as `remote`; a tool
-call's `session` matches the session line that has it.  Behind a reverse proxy
+Every line about a request, agent or browser, carries the client address as
+`remote`.  Behind a reverse proxy
 that is the proxy's address unless `--trusted-proxies` lists it.  List a proxy
 only if clients cannot connect from the same address without going through
 it, or they can forge theirs.

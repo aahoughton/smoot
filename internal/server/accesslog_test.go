@@ -43,7 +43,7 @@ func TestRequestLogAddressAndLevel(t *testing.T) {
 			if tt.forwarded != "" {
 				r.Header.Set("X-Forwarded-For", tt.forwarded)
 			}
-			logRequests(l, proxies, next).ServeHTTP(httptest.NewRecorder(), r)
+			auth.WithRemote(proxies, logRequests(l, next)).ServeHTTP(httptest.NewRecorder(), r)
 			for _, want := range []string{"level=" + tt.level + " ", "remote=" + tt.remote + "\n"} {
 				if !strings.Contains(buf.String(), want) {
 					t.Errorf("log %q lacks %q", buf.String(), want)

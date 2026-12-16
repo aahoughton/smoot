@@ -12,10 +12,11 @@ import (
 // logRequests logs one "http" line per request when it finishes: at debug
 // for successes, info for client errors and warn for server errors. Visits to
 // the login page, and redirects to it, are info too: they are how someone who
-// is not signed in shows up. The client address is read through proxies. Streams
+// is not signed in shows up. The client address is the one auth.WithRemote
+// recorded. Streams
 // are logged when they end, with their full duration. Query strings are
 // left out; they can carry names but nothing the line needs.
-func logRequests(l *slog.Logger, proxies auth.Proxies, next http.Handler) http.Handler {
+func logRequests(l *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		sw := &statusWriter{ResponseWriter: w}
@@ -34,7 +35,7 @@ func logRequests(l *slog.Logger, proxies auth.Proxies, next http.Handler) http.H
 			slog.String("method", r.Method), slog.String("path", r.URL.Path),
 			slog.Int("status", sw.status), slog.Int64("bytes", sw.bytes),
 			slog.Duration("dur", time.Since(start).Round(time.Millisecond)),
-			slog.String("remote", proxies.ClientIP(r)))
+			slog.String("remote", auth.Remote(r.Context())))
 	})
 }
 

@@ -51,7 +51,7 @@ func (v *viewer) search(w http.ResponseWriter, r *http.Request) {
 		data.Order = core.OrderRelevance
 	}
 	if data.Query == "" {
-		v.render(w, http.StatusOK, "search", data)
+		v.render(w, r, http.StatusOK, "search", data)
 		return
 	}
 	page, err := v.svc.Search(r.Context(), p, ns, core.SearchParams{Query: data.Query, Order: data.Order, Cursor: q.Get("cursor")})
@@ -60,10 +60,10 @@ func (v *viewer) search(w http.ResponseWriter, r *http.Request) {
 	case core.CodeInvalid:
 		// A query the server cannot use is reported beside the search box.
 		data.Notice = err.Error()
-		v.render(w, http.StatusBadRequest, "search", data)
+		v.render(w, r, http.StatusBadRequest, "search", data)
 		return
 	default:
-		v.fail(w, err, data)
+		v.fail(w, r, err, data)
 		return
 	}
 	data.Search = &SearchResults{Total: page.Total, Next: page.Next, Hits: make([]SearchHit, len(page.Hits))}
@@ -73,5 +73,5 @@ func (v *viewer) search(w http.ResponseWriter, r *http.Request) {
 		}
 		data.Search.Hits[i] = SearchHit{SearchHit: h, Link: messageLink(ns, h.Conversation, h.Seq, v.opts.ShownMessages)}
 	}
-	v.render(w, http.StatusOK, "search", data)
+	v.render(w, r, http.StatusOK, "search", data)
 }
