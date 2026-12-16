@@ -61,6 +61,12 @@ type Options struct {
 	Authenticator auth.Authenticator
 	// Activity, if set, records each authenticated MCP request.
 	Activity *auth.Activity
+	// TrustedProxies are proxies whose X-Forwarded-For names the client in
+	// the session log line.
+	TrustedProxies auth.Proxies
+	// remote is the address the session was opened from; empty for a server
+	// on any transport but HTTP.
+	remote string
 	// sessions is the guard of the HTTP endpoint serving this server, which
 	// knows the other open sessions; nil for a server on any other transport.
 	sessions *guard
@@ -112,6 +118,7 @@ func Handler(svc *core.Service, authn auth.Authenticator, opts Options) *Endpoin
 			o.URL = baseURL(r)
 		}
 		o.Authenticator = authn
+		o.remote = opts.TrustedProxies.ClientIP(r)
 		srv := NewServer(svc, p, ns, o)
 		if ref, ok := r.Context().Value(serverRefKey{}).(*serverRef); ok {
 			ref.srv = srv
@@ -188,7 +195,7 @@ func NewServer(svc *core.Service, p core.Principal, ns string, opts Options) *mc
 		Capabilities: &mcp.ServerCapabilities{},
 	})
 	t := &tools{svc: svc, authn: opts.Authenticator, p: p, ns: ns, maxWait: opts.MaxWait, w: w, url: opts.URL, sessions: opts.sessions}
-	s.AddReceivingMiddleware(logCalls(opts.Logger, p, ns))
+	s.AddReceivingMiddleware(logCalls(opts.Logger, p, ns, opts.remote))
 	if opts.sessions != nil {
 		s.AddReceivingMiddleware(recordNames(opts.sessions, p, ns))
 	}

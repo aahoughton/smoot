@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -291,6 +292,40 @@ func TestSDKInfoLogsAreQuiet(t *testing.T) {
 	}
 	if !strings.Contains(buf.String(), `msg="mcp session" ns=default account=0 session=`) || !strings.Contains(buf.String(), "client=test") {
 		t.Fatalf("no session line: %s", buf.String())
+	}
+}
+
+func TestSessionLogNamesTheClientAddress(t *testing.T) {
+	loopback := auth.Proxies{netip.MustParsePrefix("127.0.0.1/32")}
+	for _, tt := range []struct {
+		name    string
+		proxies auth.Proxies
+		want    string
+	}{
+		{"trusted proxy", loopback, "203.0.113.9"},
+		{"untrusted peer", nil, "127.0.0.1"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var buf strings.Builder
+			h := mcpserver.Handler(newService(t), auth.None{}, mcpserver.Options{
+				Logger: slog.New(slog.NewTextHandler(&buf, nil)), TrustedProxies: tt.proxies,
+			})
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				r.Header.Set("X-Forwarded-For", "203.0.113.9")
+				h.ServeHTTP(w, r)
+			}))
+			t.Cleanup(srv.Close)
+			cs, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(t.Context(), &mcp.StreamableClientTransport{Endpoint: srv.URL}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := cs.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(buf.String(), " remote="+tt.want+"\n") {
+				t.Fatalf("log %q lacks remote=%s", buf.String(), tt.want)
+			}
+		})
 	}
 }
 

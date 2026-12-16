@@ -40,7 +40,7 @@ type Deps struct {
 	// instructions quote it instead of the URL a request arrived on.
 	PublicURL string
 	// TrustedProxies are proxies whose X-Forwarded-For names the client in
-	// the request log.
+	// the request and MCP session logs.
 	TrustedProxies auth.Proxies
 }
 
@@ -57,6 +57,7 @@ func New(d Deps) http.Handler {
 	})
 	mcp := mcpserver.Handler(d.Service, d.Authenticator, mcpserver.Options{
 		Logger: d.Logger, MaxWait: d.MCPMaxWait, Version: d.Version, Activity: d.Activity, URL: d.PublicURL,
+		TrustedProxies: d.TrustedProxies,
 	})
 	api.Register(mux, d.Service, d.Authenticator, api.Options{
 		Logger: d.Logger, AuthMode: d.AuthMode, Version: d.Version,

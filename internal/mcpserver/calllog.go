@@ -47,8 +47,9 @@ func noteFailure(ctx context.Context, err error) {
 	}
 }
 
-// logCalls is receiving middleware that logs initialize and tools/call.
-func logCalls(l *slog.Logger, p core.Principal, ns string) mcp.Middleware {
+// logCalls is receiving middleware that logs initialize and tools/call. The
+// initialize line carries remote, the client's address, if there is one.
+func logCalls(l *slog.Logger, p core.Principal, ns, remote string) mcp.Middleware {
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			switch method {
@@ -57,6 +58,9 @@ func logCalls(l *slog.Logger, p core.Principal, ns string) mcp.Middleware {
 				attrs := []any{"ns", ns, "account", p.AccountID, "session", sessionTag(req.GetSession())}
 				if ip, ok := req.GetParams().(*mcp.InitializeParams); ok && ip.ClientInfo != nil {
 					attrs = append(attrs, "client", ip.ClientInfo.Name, "client_version", ip.ClientInfo.Version)
+				}
+				if remote != "" {
+					attrs = append(attrs, "remote", remote)
 				}
 				l.InfoContext(ctx, "mcp session", attrs...)
 				return res, err

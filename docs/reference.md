@@ -77,14 +77,16 @@ environment variable, then default:
 Logs go to stderr.  At `info` the server logs each agent's MCP session and
 each tool call: the tool, conversation and agent, the outcome or error code,
 the duration, and the next step the result told the agent to take (`wait`
-calls also log whether they timed out).  It also logs
-each viewer sign-in, each rejected token or session, each visit to the login
-page and each HTTP request that fails.  `debug` adds the other HTTP requests.
-Those lines carry the client address as `remote`.  Behind a reverse proxy
-that is the proxy's address unless `--trusted-proxies` lists it; list a proxy
+calls also log whether they timed out).  It also logs each viewer sign-in,
+each rejected token or session, each visit to the login page and each HTTP
+request that fails.  `debug` adds the other HTTP requests.  Tokens and message
+bodies are never logged.  `json` writes one JSON object per line.
+
+All of these except tool calls carry the client address as `remote`; a tool
+call's `session` matches the session line that has it.  Behind a reverse proxy
+that is the proxy's address unless `--trusted-proxies` lists it.  List a proxy
 only if clients cannot connect from the same address without going through
-it, or they can forge theirs.  Tokens and message bodies are never logged.  `json` writes one JSON object per
-line.
+it, or they can forge theirs.
 
 ## Access and accounts
 
