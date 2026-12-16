@@ -1109,6 +1109,7 @@ func (v *viewer) login(w http.ResponseWriter, r *http.Request) {
 		v.fail(w, err, Page{})
 		return
 	}
+	v.opts.Activity.SignedIn(r, p)
 	http.SetCookie(w, &http.Cookie{
 		Name: auth.SessionCookie, Value: secret, Path: "/", Expires: expires,
 		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: v.opts.SecureCookies,

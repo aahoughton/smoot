@@ -1,6 +1,8 @@
 package web_test
 
 import (
+	"bytes"
+	"log/slog"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -243,11 +245,21 @@ func TestFailedLoginsAreLimited(t *testing.T) {
 
 func TestSignInsAndFailuresAreRecorded(t *testing.T) {
 	act := auth.NewActivity(nil, nil)
+	var log bytes.Buffer
+	act.Logger = slog.New(slog.NewTextHandler(&log, nil))
 	e := newTokenEnv(t, web.Options{Activity: act})
 	e.postRaw("/login", url.Values{"token": {"smoot_wrong"}})
 	e.postRaw("/login", url.Values{"token": {e.token}})
 	if code, _ := e.get("/n/default/c/c"); code != http.StatusOK {
 		t.Fatalf("page = %d", code)
+	}
+	for _, want := range []string{`msg="credential rejected" remote=127.0.0.1 method=POST path=/login`, `msg="signed in" account=`} {
+		if strings.Count(log.String(), want) != 1 {
+			t.Errorf("log %q: want %q once", log.String(), want)
+		}
+	}
+	if strings.Contains(log.String(), "smoot_wrong") || strings.Contains(log.String(), e.token) {
+		t.Errorf("log contains a token: %q", log.String())
 	}
 	callers, failures := act.Snapshot()
 	if len(callers) != 1 || callers[0].Surface != auth.SurfaceWeb || callers[0].AccountID == 0 {

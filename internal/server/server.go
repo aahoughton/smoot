@@ -39,6 +39,9 @@ type Deps struct {
 	// PublicURL, if set, is the URL clients reach the server at; the MCP
 	// instructions quote it instead of the URL a request arrived on.
 	PublicURL string
+	// TrustedProxies are proxies whose X-Forwarded-For names the client in
+	// the request log.
+	TrustedProxies auth.Proxies
 }
 
 // New returns the root handler: GET /healthz, the /v1 JSON API, and MCP at
@@ -73,7 +76,7 @@ func New(d Deps) http.Handler {
 	}
 	h = bodyDeadline(timeout, h)
 	if d.Logger != nil {
-		h = logRequests(d.Logger, h)
+		h = logRequests(d.Logger, d.TrustedProxies, h)
 	}
 	return h
 }
