@@ -2,6 +2,7 @@ package auth
 
 import (
 	"cmp"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -17,6 +18,10 @@ import (
 // and bounded: past the caps, the entries seen longest ago are dropped. A
 // nil *Activity records nothing.
 type Activity struct {
+	// Logger, if set before the first request, gets a line per sign-in and
+	// per rejected credential. The credential itself is never logged.
+	Logger *slog.Logger
+
 	proxies Proxies
 	now     func() time.Time
 	started time.Time
@@ -124,6 +129,10 @@ func (a *Activity) Failed(r *http.Request) {
 		return
 	}
 	addr := a.proxies.ClientIP(r)
+	if a.Logger != nil {
+		a.Logger.InfoContext(r.Context(), "credential rejected", "remote", addr,
+			"method", r.Method, "path", r.URL.Path, "client", clientName(r.UserAgent()))
+	}
 	now := a.now().UTC()
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -137,6 +146,16 @@ func (a *Activity) Failed(r *http.Request) {
 	}
 	f.Count++
 	f.LastAt = now
+}
+
+// SignedIn logs that p started a browser session. Seen counts the requests
+// that follow.
+func (a *Activity) SignedIn(r *http.Request, p core.Principal) {
+	if a == nil || a.Logger == nil {
+		return
+	}
+	a.Logger.InfoContext(r.Context(), "signed in", "account", p.AccountID,
+		"remote", a.proxies.ClientIP(r), "client", clientName(r.UserAgent()))
 }
 
 // Snapshot returns copies of the callers and failures, most recent first.

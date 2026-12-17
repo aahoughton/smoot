@@ -58,6 +58,7 @@ func logCalls(l *slog.Logger, p core.Principal, ns string) mcp.Middleware {
 				if ip, ok := req.GetParams().(*mcp.InitializeParams); ok && ip.ClientInfo != nil {
 					attrs = append(attrs, "client", ip.ClientInfo.Name, "client_version", ip.ClientInfo.Version)
 				}
+				attrs = append(attrs, "remote", remoteOf(req))
 				l.InfoContext(ctx, "mcp session", attrs...)
 				return res, err
 			case "tools/call":
@@ -109,7 +110,18 @@ func logCall(ctx context.Context, l *slog.Logger, p core.Principal, ns string, r
 		attrs = append(attrs, slog.Int("out_bytes", len(resultText(r))))
 	}
 	attrs = append(attrs, n.attrs...)
+	attrs = append(attrs, slog.String("remote", remoteOf(req)))
 	l.LogAttrs(ctx, level, "mcp call", attrs...)
+}
+
+// remoteOf is the client address the guard put on the HTTP request that
+// carried req, or "" on any other transport. A session outlives the request
+// that opened it, so a call's context does not name the call's own client.
+func remoteOf(req mcp.Request) string {
+	if x := req.GetExtra(); x != nil {
+		return x.Header.Get(remoteHeader)
+	}
+	return ""
 }
 
 // callTarget returns the conversation and agent a tool call names, if any.

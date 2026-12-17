@@ -229,7 +229,8 @@ func (h *handler) writeError(w http.ResponseWriter, r *http.Request, err error) 
 	}
 	ce, ok := errors.AsType[*core.Error](err)
 	if !ok {
-		h.logger.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+		h.logger.ErrorContext(r.Context(), "request failed", "method", r.Method, "path", r.URL.Path, "err", err,
+			"remote", auth.Remote(r.Context()))
 		body.Error.Code = "internal"
 		body.Error.Message = "internal error"
 		writeJSON(w, http.StatusInternalServerError, body)

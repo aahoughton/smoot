@@ -18,7 +18,7 @@ import (
 // the acting account, the action and its target; secrets never are.
 
 func (h *handler) audit(r *http.Request, p core.Principal, action, target string, attrs ...any) {
-	h.logger.InfoContext(r.Context(), "admin", append([]any{"actor", p.AccountID, "action", action, "target", target}, attrs...)...)
+	h.logger.InfoContext(r.Context(), "admin", append([]any{"actor", p.AccountID, "action", action, "target", target}, append(attrs, "remote", auth.Remote(r.Context()))...)...)
 }
 
 func (h *handler) whoami(w http.ResponseWriter, r *http.Request, p core.Principal) error {
@@ -239,7 +239,7 @@ func (h *handler) dump(w http.ResponseWriter, r *http.Request, p core.Principal)
 		return nil
 	case started:
 		// The status is sent; the missing end record tells the reader.
-		h.logger.Error("dump cut off", "err", err)
+		h.logger.ErrorContext(r.Context(), "dump cut off", "err", err, "remote", auth.Remote(r.Context()))
 		return nil
 	default:
 		return err

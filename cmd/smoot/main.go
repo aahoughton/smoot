@@ -178,6 +178,7 @@ func serve(ctx context.Context, cfg config.Serve, logger *slog.Logger, ready cha
 		return err
 	}
 	activity := auth.NewActivity(cfg.TrustedProxies, nil)
+	activity.Logger = logger
 	if cfg.Auth == config.AuthToken {
 		authn = auth.Limited{Next: authn, Failures: failures, Activity: activity}
 	}
@@ -237,6 +238,7 @@ func serve(ctx context.Context, cfg config.Serve, logger *slog.Logger, ready cha
 		Handler: server.New(server.Deps{
 			Service: svc, Authenticator: authn, Logger: logger, MCPMaxWait: cfg.MCPMaxWait, Version: version, AuthMode: string(cfg.Auth),
 			AllowedHosts: hosts, Web: viewer, Activity: activity, PublicURL: cfg.PublicURL,
+			TrustedProxies: cfg.TrustedProxies,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,

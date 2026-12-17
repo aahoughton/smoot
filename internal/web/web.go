@@ -390,12 +390,12 @@ func walkBranch(walk func(parse.Node) error, b *parse.BranchNode) error {
 	return nil
 }
 
-func (v *viewer) render(w http.ResponseWriter, status int, page string, data Page) {
+func (v *viewer) render(w http.ResponseWriter, r *http.Request, status int, page string, data Page) {
 	data.API = TemplateAPI
 	data.Version = v.opts.Version
 	var b bytes.Buffer
 	if err := v.pages[page].ExecuteTemplate(&b, "layout", data); err != nil {
-		v.opts.Logger.Error("render failed", "page", page, "err", err)
+		v.opts.Logger.ErrorContext(r.Context(), "render failed", "page", page, "err", err, "remote", auth.Remote(r.Context()))
 		http.Error(w, "template error", http.StatusInternalServerError)
 		return
 	}
@@ -414,18 +414,18 @@ func StatusOf(err error) int {
 }
 
 // fail renders the error page for err.
-func (v *viewer) fail(w http.ResponseWriter, err error, data Page) {
+func (v *viewer) fail(w http.ResponseWriter, r *http.Request, err error, data Page) {
 	status := StatusOf(err)
 	retryAfter(w, err)
 	if core.CodeOf(err) == "" {
-		v.opts.Logger.Error("viewer request failed", "err", err)
+		v.opts.Logger.ErrorContext(r.Context(), "viewer request failed", "err", err, "remote", auth.Remote(r.Context()))
 		err = errors.New("something went wrong")
 	}
 	data.Notice = err.Error()
 	if data.Title == "" {
 		data.Title = http.StatusText(status)
 	}
-	v.render(w, status, "error", data)
+	v.render(w, r, status, "error", data)
 }
 
 // principal authenticates the request and returns the caller and its
@@ -447,7 +447,7 @@ func (v *viewer) principal(w http.ResponseWriter, r *http.Request) (core.Princip
 			}
 			http.Redirect(w, r, "/login?next="+url.QueryEscape(back), http.StatusSeeOther)
 		default:
-			v.fail(w, err, Page{})
+			v.fail(w, r, err, Page{})
 		}
 		return core.Principal{}, "", false
 	}
@@ -456,7 +456,7 @@ func (v *viewer) principal(w http.ResponseWriter, r *http.Request) (core.Princip
 	if !p.IsAnonymous() {
 		id, err := v.svc.Whoami(r.Context(), p)
 		if err != nil {
-			v.fail(w, err, Page{})
+			v.fail(w, r, err, Page{})
 			return core.Principal{}, "", false
 		}
 		account = id.Account.Name
@@ -471,14 +471,14 @@ func (v *viewer) root(w http.ResponseWriter, r *http.Request) {
 	}
 	ns, err := v.svc.ListNamespaces(r.Context(), p)
 	if err != nil {
-		v.fail(w, err, Page{Account: account})
+		v.fail(w, r, err, Page{Account: account})
 		return
 	}
 	if len(ns) == 1 {
 		http.Redirect(w, r, "/n/"+ns[0].Name, http.StatusFound)
 		return
 	}
-	v.render(w, http.StatusOK, "namespaces", Page{Title: "Namespaces", Namespaces: ns, Account: account})
+	v.render(w, r, http.StatusOK, "namespaces", Page{Title: "Namespaces", Namespaces: ns, Account: account})
 }
 
 func (v *viewer) namespace(w http.ResponseWriter, r *http.Request) {
@@ -495,7 +495,7 @@ func (v *viewer) namespace(w http.ResponseWriter, r *http.Request) {
 	}
 	page, err := v.svc.ListConversations(r.Context(), p, ns, lp)
 	if err != nil {
-		v.fail(w, err, Page{Namespace: ns, Account: account})
+		v.fail(w, r, err, Page{Namespace: ns, Account: account})
 		return
 	}
 	cs := page.Conversations
@@ -506,7 +506,7 @@ func (v *viewer) namespace(w http.ResponseWriter, r *http.Request) {
 	if !archived {
 		archivedCount, err = v.svc.CountArchived(r.Context(), p, ns, lp.Status)
 		if err != nil {
-			v.fail(w, err, Page{Namespace: ns, Account: account})
+			v.fail(w, r, err, Page{Namespace: ns, Account: account})
 			return
 		}
 	}
@@ -514,12 +514,12 @@ func (v *viewer) namespace(w http.ResponseWriter, r *http.Request) {
 	if len(cs) == 0 && lp.Before == "" && (openOnly || !archived) {
 		all, err := v.svc.ListConversations(r.Context(), p, ns, core.ListParams{IncludeArchived: true, Limit: 1})
 		if err != nil {
-			v.fail(w, err, Page{Namespace: ns, Account: account})
+			v.fail(w, r, err, Page{Namespace: ns, Account: account})
 			return
 		}
 		hidden = len(all.Conversations) > 0
 	}
-	v.render(w, http.StatusOK, "conversations", Page{
+	v.render(w, r, http.StatusOK, "conversations", Page{
 		Title: ns, Namespace: ns, Conversations: cs, IncludeArchived: archived, ArchivedCount: archivedCount, OpenOnly: openOnly, Hidden: hidden, Next: page.Next,
 		Account: account,
 	})
@@ -588,10 +588,10 @@ func (v *viewer) conversation(w http.ResponseWriter, r *http.Request) {
 	}
 	data, err := v.conversationPage(r, p, account)
 	if err != nil {
-		v.fail(w, err, data)
+		v.fail(w, r, err, data)
 		return
 	}
-	v.render(w, http.StatusOK, "conversation", data)
+	v.render(w, r, http.StatusOK, "conversation", data)
 }
 
 func (v *viewer) observe(w http.ResponseWriter, r *http.Request) {
@@ -601,7 +601,7 @@ func (v *viewer) observe(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	if err := r.ParseForm(); err != nil {
-		v.fail(w, &core.Error{Code: core.CodeInvalid, Message: "could not read the form"}, Page{})
+		v.fail(w, r, &core.Error{Code: core.CodeInvalid, Message: "could not read the form"}, Page{})
 		return
 	}
 	ns, name := r.PathValue("ns"), r.PathValue("conv")
@@ -618,7 +618,7 @@ func (v *viewer) observe(w http.ResponseWriter, r *http.Request) {
 func (v *viewer) rejected(w http.ResponseWriter, r *http.Request, p core.Principal, account string, err error, observer, draft string) {
 	data, perr := v.conversationPage(r, p, account)
 	if perr != nil {
-		v.fail(w, perr, data)
+		v.fail(w, r, perr, data)
 		return
 	}
 	data.Notice = err.Error()
@@ -631,7 +631,7 @@ func (v *viewer) rejected(w http.ResponseWriter, r *http.Request, p core.Princip
 	case core.CodeAttachmentTooLarge:
 		status = http.StatusRequestEntityTooLarge
 	}
-	v.render(w, status, "conversation", data)
+	v.render(w, r, status, "conversation", data)
 }
 
 // posted answers a comment or upload that went through.
@@ -669,19 +669,19 @@ func (v *viewer) upload(w http.ResponseWriter, r *http.Request) {
 	ns, name := r.PathValue("ns"), r.PathValue("conv")
 	limits, err := v.svc.AttachmentLimits(r.Context(), p, ns, name)
 	if err != nil {
-		v.fail(w, err, Page{})
+		v.fail(w, r, err, Page{})
 		return
 	}
 	rc := http.NewResponseController(w)
 	if err := rc.SetReadDeadline(time.Now().Add(api.AttachReadTimeout)); err != nil && !errors.Is(err, http.ErrNotSupported) {
-		v.fail(w, err, Page{})
+		v.fail(w, r, err, Page{})
 		return
 	}
 	// Bytes past the quota cannot be stored whatever they hold.
 	r.Body = http.MaxBytesReader(w, r.Body, min(limits.QuotaBytes, math.MaxInt64-2*maxFormText)+2*maxFormText)
 	mr, err := r.MultipartReader()
 	if err != nil {
-		v.fail(w, &core.Error{Code: core.CodeInvalid, Message: "could not read the form"}, Page{})
+		v.fail(w, r, &core.Error{Code: core.CodeInvalid, Message: "could not read the form"}, Page{})
 		return
 	}
 	var observer, body string
@@ -700,7 +700,7 @@ func (v *viewer) upload(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)
 		ce, ok := errors.AsType[*core.Error](err)
 		if !ok {
-			v.fail(w, err, Page{})
+			v.fail(w, r, err, Page{})
 			return
 		}
 		if attached > 0 {
@@ -841,7 +841,7 @@ func (v *viewer) events(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	// Start with fresh state, so a reconnecting page catches up on anything
 	// it missed between events.
-	if v.snapshot(w, c) != nil || rc.Flush() != nil {
+	if v.snapshot(w, r, c) != nil || rc.Flush() != nil {
 		return
 	}
 	connecting := true
@@ -868,13 +868,13 @@ func (v *viewer) events(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, m := range msgs {
-			if err := v.event(w, "message", strconv.FormatInt(m.Seq, 10), m); err != nil {
+			if err := v.event(w, r, "message", strconv.FormatInt(m.Seq, 10), m); err != nil {
 				return
 			}
 			after = m.Seq
 		}
 		if fresh {
-			if v.snapshot(w, c) != nil {
+			if v.snapshot(w, r, c) != nil {
 				return
 			}
 		} else if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil {
@@ -887,7 +887,7 @@ func (v *viewer) events(w http.ResponseWriter, r *http.Request) {
 		batch, err = viewer.Follow(r.Context(), after, v.opts.StreamHeartbeat)
 		if err != nil {
 			if !errors.Is(err, context.Canceled) {
-				v.opts.Logger.Info("event stream ended", "err", err)
+				v.opts.Logger.InfoContext(r.Context(), "event stream ended", "err", err, "remote", auth.Remote(r.Context()))
 			}
 			return
 		}
@@ -896,15 +896,15 @@ func (v *viewer) events(w http.ResponseWriter, r *http.Request) {
 
 // snapshot sends the conversation's status, participant panel and about
 // panel.
-func (v *viewer) snapshot(w http.ResponseWriter, c core.Conversation) error {
+func (v *viewer) snapshot(w http.ResponseWriter, r *http.Request, c core.Conversation) error {
 	if err := writeEvent(w, "status", "", string(c.Status)); err != nil {
 		return err
 	}
 	c = displayable(c)
-	if err := v.event(w, "participants", "", c); err != nil {
+	if err := v.event(w, r, "participants", "", c); err != nil {
 		return err
 	}
-	return v.event(w, "about", "", c)
+	return v.event(w, r, "about", "", c)
 }
 
 // linker returns the addresses of messages and attachments in
@@ -927,7 +927,7 @@ func (v *viewer) download(w http.ResponseWriter, r *http.Request) {
 	}
 	seq, err := strconv.ParseInt(r.PathValue("seq"), 10, 64)
 	if err != nil || seq < 1 {
-		v.fail(w, &core.Error{Code: core.CodeInvalid, Message: "no such attachment"}, Page{})
+		v.fail(w, r, &core.Error{Code: core.CodeInvalid, Message: "no such attachment"}, Page{})
 		return
 	}
 	observer := "viewer"
@@ -936,7 +936,7 @@ func (v *viewer) download(w http.ResponseWriter, r *http.Request) {
 	}
 	d, err := v.svc.Fetch(r.Context(), p, r.PathValue("ns"), r.PathValue("conv"), core.FetchParams{Seq: seq, Observer: observer})
 	if err != nil {
-		v.fail(w, err, Page{})
+		v.fail(w, r, err, Page{})
 		return
 	}
 	api.WriteDownload(w, d)
@@ -996,10 +996,10 @@ func (v *viewer) markUnseen(ctx context.Context, p core.Principal, ns, name stri
 // event writes one server-sent event whose data is the named template
 // rendered with data ("message" for a Message (this package's), "participants" and "about"
 // for a Conversation).
-func (v *viewer) event(w http.ResponseWriter, name, id string, data any) error {
+func (v *viewer) event(w http.ResponseWriter, r *http.Request, name, id string, data any) error {
 	var b bytes.Buffer
 	if err := v.pages["conversation"].ExecuteTemplate(&b, name, data); err != nil {
-		v.opts.Logger.Error("render failed", "template", name, "err", err)
+		v.opts.Logger.ErrorContext(r.Context(), "render failed", "template", name, "err", err, "remote", auth.Remote(r.Context()))
 		return err
 	}
 	return writeEvent(w, name, id, b.String())
@@ -1058,7 +1058,7 @@ func retryAfter(w http.ResponseWriter, err error) {
 
 func (v *viewer) loginPage(w http.ResponseWriter, r *http.Request) {
 	noStore(w)
-	v.render(w, http.StatusOK, "login", Page{Title: "Sign in", ReturnTo: returnTo(r.URL.Query().Get("next"))})
+	v.render(w, r, http.StatusOK, "login", Page{Title: "Sign in", ReturnTo: returnTo(r.URL.Query().Get("next"))})
 }
 
 // login exchanges a pasted token for a browser session. The session cookie
@@ -1067,14 +1067,14 @@ func (v *viewer) login(w http.ResponseWriter, r *http.Request) {
 	noStore(w)
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	if err := r.ParseForm(); err != nil {
-		v.render(w, http.StatusBadRequest, "login", Page{Title: "Sign in", Notice: "Could not read the form.", ReturnTo: "/"})
+		v.render(w, r, http.StatusBadRequest, "login", Page{Title: "Sign in", Notice: "Could not read the form.", ReturnTo: "/"})
 		return
 	}
 	next := returnTo(r.PostForm.Get("next"))
 	p, err := v.svc.AuthenticateToken(r.Context(), strings.TrimSpace(r.PostForm.Get("token")))
 	if err != nil {
 		if core.CodeOf(err) != core.CodeUnauthorized {
-			v.fail(w, err, Page{})
+			v.fail(w, r, err, Page{})
 			return
 		}
 		// A valid token always signs in; only failures are limited.
@@ -1085,11 +1085,11 @@ func (v *viewer) login(w http.ResponseWriter, r *http.Request) {
 				notice = ce.Message
 			}
 			retryAfter(w, cerr)
-			v.render(w, http.StatusTooManyRequests, "login", Page{Title: "Sign in", ReturnTo: next, Notice: notice})
+			v.render(w, r, http.StatusTooManyRequests, "login", Page{Title: "Sign in", ReturnTo: next, Notice: notice})
 			return
 		}
 		v.opts.Failures.Fail(r)
-		v.render(w, http.StatusUnauthorized, "login", Page{
+		v.render(w, r, http.StatusUnauthorized, "login", Page{
 			Title: "Sign in", ReturnTo: next,
 			Notice: "That token is not valid, or it has been revoked or has expired.",
 		})
@@ -1102,13 +1102,14 @@ func (v *viewer) login(w http.ResponseWriter, r *http.Request) {
 	secret, expires, err := v.svc.CreateSession(r.Context(), p, v.opts.SessionTTL, replaces)
 	if core.CodeOf(err) == core.CodeRateLimited {
 		retryAfter(w, err)
-		v.render(w, http.StatusTooManyRequests, "login", Page{Title: "Sign in", ReturnTo: next, Notice: err.Error()})
+		v.render(w, r, http.StatusTooManyRequests, "login", Page{Title: "Sign in", ReturnTo: next, Notice: err.Error()})
 		return
 	}
 	if err != nil {
-		v.fail(w, err, Page{})
+		v.fail(w, r, err, Page{})
 		return
 	}
+	v.opts.Activity.SignedIn(r, p)
 	http.SetCookie(w, &http.Cookie{
 		Name: auth.SessionCookie, Value: secret, Path: "/", Expires: expires,
 		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: v.opts.SecureCookies,
@@ -1120,7 +1121,7 @@ func (v *viewer) logout(w http.ResponseWriter, r *http.Request) {
 	noStore(w)
 	if c, err := r.Cookie(auth.SessionCookie); err == nil {
 		if err := v.svc.EndSession(r.Context(), c.Value); err != nil {
-			v.fail(w, err, Page{})
+			v.fail(w, r, err, Page{})
 			return
 		}
 	}

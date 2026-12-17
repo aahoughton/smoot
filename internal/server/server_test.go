@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -169,6 +170,45 @@ func TestRequestsAreLogged(t *testing.T) {
 	}
 	if strings.Contains(buf.String(), "secret") {
 		t.Errorf("query string logged:\n%s", buf.String())
+	}
+}
+
+// Every line about a request names its client, whichever package logs it.
+func TestEveryRequestLineNamesTheClient(t *testing.T) {
+	db, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "smoot.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	svc := core.New(db, core.Options{Policy: core.RolePolicy()})
+	root, err := svc.Bootstrap(t.Context(), "root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf strings.Builder
+	proxies := auth.Proxies{netip.MustParsePrefix("127.0.0.1/32")}
+	logger := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	srv := httptest.NewServer(New(Deps{
+		Service: svc, Authenticator: auth.Bearer{Service: svc}, Logger: logger, TrustedProxies: proxies,
+	}))
+	header := map[string]string{
+		"Authorization": "Bearer " + root.Secret, "Content-Type": "application/json", "X-Forwarded-For": "203.0.113.9",
+	}
+	send(t, http.MethodPost, srv.URL+"/v1/accounts", `{"name":"pat"}`, header)
+	_ = db.Close()
+	send(t, http.MethodGet, srv.URL+"/v1/accounts", "", header) // fails in the store
+	srv.Close()
+
+	log := buf.String()
+	for _, msg := range []string{"msg=admin ", `msg="request failed" `, "msg=http "} {
+		if !strings.Contains(log, msg) {
+			t.Errorf("log lacks %q:\n%s", msg, log)
+		}
+	}
+	for line := range strings.Lines(log) {
+		if !strings.Contains(line, " remote=203.0.113.9") {
+			t.Errorf("line does not name the client: %s", line)
+		}
 	}
 }
 
