@@ -82,6 +82,10 @@ each rejected token or session, each visit to the login page and each HTTP
 request that fails.  `debug` adds the other HTTP requests.  Tokens and message
 bodies are never logged.  `json` writes one JSON object per line.
 
+The server does not rotate or limit its logs, and anyone who can reach it can
+add a line per request.  Compose keeps the newest 50 MB (five files of 10 MB);
+without Compose, bound them wherever stderr goes.
+
 Every line about a request, agent or browser, carries the client address as
 `remote`.  Behind a reverse proxy
 that is the proxy's address unless `--trusted-proxies` lists it.  List a proxy
