@@ -1,6 +1,7 @@
 package core_test
 
 import (
+	"context"
 	"strings"
 	"sync"
 	"testing"
@@ -469,4 +470,60 @@ func TestRevokedSessionsStayRevoked(t *testing.T) {
 	if _, err := f.svc.Whoami(ctx, held); core.CodeOf(err) != core.CodeUnauthorized {
 		t.Fatalf("ended session after a new sign-in: err = %v, want unauthorized", err)
 	}
+}
+
+func TestEndSessionSkipsWriteLockForUnknownSecrets(t *testing.T) {
+	ctx := t.Context()
+	f := newTokenFixture(t)
+	pat := f.account(t, "pat")
+	active, _, err := f.svc.CreateSession(ctx, pat, 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ended, _, err := f.svc.CreateSession(ctx, pat, 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.EndSession(ctx, ended); err != nil {
+		t.Fatal(err)
+	}
+
+	// Hold SQLite's write lock on another transaction (store opens with
+	// _txlock=immediate). Any EndSession that tries to write will block
+	// until the short context expires instead of returning nil.
+	tx, err := f.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	for _, secret := range []string{
+		"",
+		"not-a-session",
+		core.SessionPrefix + "unknown",
+		core.SessionPrefix + strings.Repeat("a", 1024),
+		ended,
+	} {
+		short, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+		err := f.svc.EndSession(short, secret)
+		cancel()
+		if err != nil {
+			t.Errorf("EndSession(%q) while write-locked: %v", secret, err)
+		}
+	}
+
+	// Oversized secrets are rejected cleanly without hashing or querying.
+	_, err = f.svc.AuthenticateToken(ctx, core.TokenPrefix+strings.Repeat("a", 1024))
+	wantCode(t, err, core.CodeUnauthorized)
+	_, err = f.svc.AuthenticateSession(ctx, core.SessionPrefix+strings.Repeat("a", 1024))
+	wantCode(t, err, core.CodeUnauthorized)
+
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.EndSession(ctx, active); err != nil {
+		t.Fatalf("EndSession(active): %v", err)
+	}
+	_, err = f.svc.AuthenticateSession(ctx, active)
+	wantCode(t, err, core.CodeUnauthorized)
 }

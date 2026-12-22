@@ -21,6 +21,10 @@ const TokenPrefix = "smoot_"
 // SessionPrefix starts every browser session secret.
 const SessionPrefix = "smoots_"
 
+// maxSecretBytes caps the length of a presented token or session secret before
+// hashing or looking it up, bounding work on oversized headers or cookies.
+const maxSecretBytes = 256
+
 // DefaultSessionTTL is how long a browser session lasts.
 const DefaultSessionTTL = 30 * 24 * time.Hour
 
@@ -106,6 +110,9 @@ func (s *Service) AuthenticateToken(ctx context.Context, secret string) (Princip
 	if !strings.HasPrefix(secret, TokenPrefix) {
 		return Principal{}, unauthorized("not a smoot token")
 	}
+	if len(secret) > maxSecretBytes {
+		return Principal{}, unauthorized("unknown token")
+	}
 	var id, account int64
 	var lastUsed sql.NullInt64
 	err := s.db.QueryRowContext(ctx, `SELECT id, account_id, last_used_at FROM tokens WHERE hash = ?`,
@@ -133,6 +140,9 @@ func (s *Service) AuthenticateToken(ctx context.Context, secret string) (Princip
 func (s *Service) AuthenticateSession(ctx context.Context, secret string) (Principal, error) {
 	if !strings.HasPrefix(secret, SessionPrefix) {
 		return Principal{}, unauthorized("not a smoot session")
+	}
+	if len(secret) > maxSecretBytes {
+		return Principal{}, unauthorized("unknown session")
 	}
 	var id, account int64
 	hash := hashSecret(secret)
@@ -206,7 +216,7 @@ func (s *Service) CreateSession(ctx context.Context, p Principal, ttl time.Durat
 		if err := s.checkCredential(ctx, tx, p); err != nil {
 			return err
 		}
-		if replaces != "" {
+		if strings.HasPrefix(replaces, SessionPrefix) && len(replaces) <= maxSecretBytes {
 			if _, err := tx.ExecContext(ctx, `UPDATE browser_sessions SET revoked_at = ?
 				WHERE hash = ? AND revoked_at IS NULL`, ms(now), hashSecret(replaces)); err != nil {
 				return err
@@ -235,11 +245,23 @@ func (s *Service) CreateSession(ctx context.Context, p Principal, ttl time.Durat
 }
 
 // EndSession revokes a browser session by its secret. An unknown secret is
-// not an error.
+// not an error and does not take the write lock.
 func (s *Service) EndSession(ctx context.Context, secret string) error {
+	if !strings.HasPrefix(secret, SessionPrefix) || len(secret) > maxSecretBytes {
+		return nil
+	}
+	hash := hashSecret(secret)
+	var active bool
+	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM browser_sessions
+		WHERE hash = ? AND revoked_at IS NULL`, hash).Scan(&active); err != nil {
+		return err
+	}
+	if !active {
+		return nil
+	}
 	return s.write(ctx, func(tx *wtx) error {
 		_, err := tx.ExecContext(ctx, `UPDATE browser_sessions SET revoked_at = ?
-			WHERE hash = ? AND revoked_at IS NULL`, ms(s.now()), hashSecret(secret))
+			WHERE hash = ? AND revoked_at IS NULL`, ms(s.now()), hash)
 		return err
 	})
 }
