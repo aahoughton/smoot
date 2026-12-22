@@ -819,3 +819,25 @@ func TestObserverCookieFollowsSecureCookies(t *testing.T) {
 		})
 	}
 }
+
+func TestStaticDirectoriesAreNotListed(t *testing.T) {
+	dir := t.TempDir()
+	must(t, os.MkdirAll(filepath.Join(dir, "static", "sub"), 0o755))
+	must(t, os.WriteFile(filepath.Join(dir, "static", "sub", "note.txt"), []byte("hello"), 0o644))
+	e := newEnv(t, web.Options{ThemeDir: dir, Now: func() time.Time { return fixed }, Location: time.UTC})
+
+	for _, path := range []string{"/static/", "/static/sub/", "/static/sub"} {
+		if status, body := e.get(path); status != http.StatusNotFound || strings.Contains(body, "style.css") || strings.Contains(body, "note.txt") {
+			t.Errorf("%s = %d %q, want 404 without listing", path, status, body)
+		}
+	}
+	for path, want := range map[string]string{
+		"/static/style.css":    "--bg:",
+		"/static/smoot.js":     "EventSource",
+		"/static/sub/note.txt": "hello",
+	} {
+		if status, body := e.get(path); status != http.StatusOK || !strings.Contains(body, want) {
+			t.Errorf("%s = %d, want 200 containing %q", path, status, want)
+		}
+	}
+}
