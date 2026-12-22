@@ -841,3 +841,51 @@ func TestStaticDirectoriesAreNotListed(t *testing.T) {
 		}
 	}
 }
+
+func TestViewerSecurityHeaders(t *testing.T) {
+	e := newEnvWith(t, web.Options{}, core.Options{Attachments: true})
+	e.seedFiles()
+	head := func(c *http.Client, target string) http.Header {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+		return resp.Header
+	}
+
+	page := head(e.c, e.url+"/n/default/c/files")
+	for k, want := range map[string]string{
+		"X-Content-Type-Options":  "nosniff",
+		"X-Frame-Options":         "DENY",
+		"Referrer-Policy":         "same-origin",
+		"Content-Security-Policy": "frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
+		"Cache-Control":           "no-store",
+	} {
+		if got := page.Get(k); got != want {
+			t.Errorf("page %s = %q, want %q", k, got, want)
+		}
+	}
+
+	loginEnv := newTokenEnv(t, web.Options{})
+	login := head(loginEnv.c, loginEnv.url+"/login")
+	if login.Get("X-Frame-Options") != "DENY" || !strings.Contains(login.Get("Content-Security-Policy"), "frame-ancestors 'none'") {
+		t.Errorf("login headers = %v", login)
+	}
+
+	css := head(e.c, e.url+"/static/style.css")
+	if css.Get("X-Content-Type-Options") != "nosniff" || css.Get("Cache-Control") == "no-store" {
+		t.Errorf("static headers = %v", css)
+	}
+
+	dl := head(e.c, e.url+"/n/default/c/files/files/4")
+	if dl.Get("Content-Security-Policy") != "sandbox" || dl.Get("X-Content-Type-Options") != "nosniff" {
+		t.Errorf("download headers = %v", dl)
+	}
+}

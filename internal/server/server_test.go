@@ -336,3 +336,26 @@ func TestHandlersCanSetWriteDeadlines(t *testing.T) {
 		t.Fatalf("SetWriteDeadline through the server's middleware: %v", got)
 	}
 }
+
+func TestResponsesSetNoSniff(t *testing.T) {
+	srv := newFull(t, LoopbackHosts)
+	for _, path := range []string{"/healthz", "/v1/namespaces", "/v1/openapi.yaml"} {
+		res := do(t, http.MethodGet, srv.URL+path)
+		if got := res.header.Get("X-Content-Type-Options"); got != "nosniff" {
+			t.Errorf("%s: X-Content-Type-Options = %q, want nosniff", path, got)
+		}
+	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/healthz", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Host = "evil.example"
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden || resp.Header.Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("rejected host = %d, X-Content-Type-Options = %q", resp.StatusCode, resp.Header.Get("X-Content-Type-Options"))
+	}
+}

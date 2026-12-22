@@ -191,11 +191,16 @@ func Handler(svc *core.Service, authn auth.Authenticator, opts Options) (http.Ha
 		mux.HandleFunc("POST /logout", v.logout)
 	}
 	// Pages and streams carry conversation content, possibly private to
-	// the signed-in account: no cache may keep them. Static files may be
-	// cached.
+	// the signed-in account: no cache may keep them, and framing, base-tag
+	// injection, plugin objects and cross-origin referrers are refused.
+	// Static files may be cached.
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
 		if !strings.HasPrefix(r.URL.Path, "/static/") {
 			noStore(w)
+			w.Header().Set("X-Frame-Options", "DENY")
+			w.Header().Set("Referrer-Policy", "same-origin")
+			w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
 		}
 		mux.ServeHTTP(w, r)
 	}), nil

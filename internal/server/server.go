@@ -70,6 +70,7 @@ func New(d Deps) http.Handler {
 	if len(d.AllowedHosts) > 0 {
 		h = allowHosts(d.AllowedHosts, h)
 	}
+	h = noSniff(h)
 	timeout := d.BodyReadTimeout
 	if timeout == 0 {
 		timeout = api.DefaultBodyReadTimeout
@@ -108,6 +109,14 @@ func (b *deadlineBody) Read(p []byte) (int, error) {
 		_ = b.rc.SetReadDeadline(time.Time{})
 	}
 	return n, err
+}
+
+// noSniff tells browsers not to guess MIME types on any response.
+func noSniff(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		next.ServeHTTP(w, r)
+	})
 }
 
 // LoopbackHosts are the names a loopback-only server answers to.
