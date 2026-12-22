@@ -28,6 +28,13 @@ services:
       SMOOT_ATTACHMENTS: "${SMOOT_ATTACHMENTS:-false}"
     volumes:
       - smoot-data:/data
+    # The server logs every failed request, so cap what Docker keeps:
+    # five files of 10 MB, oldest dropped first.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     restart: unless-stopped
 
 volumes:

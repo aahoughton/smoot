@@ -171,7 +171,7 @@ func Handler(svc *core.Service, authn auth.Authenticator, opts Options) (http.Ha
 	if err != nil {
 		return nil, err
 	}
-	v.static = http.StripPrefix("/static/", http.FileServerFS(static))
+	v.static = http.StripPrefix("/static/", http.FileServerFS(noDirFS{static}))
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", v.root)
@@ -191,14 +191,40 @@ func Handler(svc *core.Service, authn auth.Authenticator, opts Options) (http.Ha
 		mux.HandleFunc("POST /logout", v.logout)
 	}
 	// Pages and streams carry conversation content, possibly private to
-	// the signed-in account: no cache may keep them. Static files may be
-	// cached.
+	// the signed-in account: no cache may keep them, and framing, base-tag
+	// injection, plugin objects and cross-origin referrers are refused.
+	// Static files may be cached.
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
 		if !strings.HasPrefix(r.URL.Path, "/static/") {
 			noStore(w)
+			w.Header().Set("X-Frame-Options", "DENY")
+			w.Header().Set("Referrer-Policy", "same-origin")
+			w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
 		}
 		mux.ServeHTTP(w, r)
 	}), nil
+}
+
+// noDirFS hides directories from http.FileServerFS so /static/ and any theme
+// subdirectories return 404 instead of an HTML directory listing.
+type noDirFS struct{ fs.FS }
+
+func (f noDirFS) Open(name string) (fs.File, error) {
+	file, err := f.FS.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	info, err := file.Stat()
+	if err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	if info.IsDir() {
+		_ = file.Close()
+		return nil, fs.ErrNotExist
+	}
+	return file, nil
 }
 
 func (v *viewer) funcs() template.FuncMap {
